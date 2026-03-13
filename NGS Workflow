@@ -1,0 +1,96 @@
+#test
+# bwa
+bwa mem -t 4 -R "@RG\tID:SON\tPL:ILLUMINA\tSM:SON"  /home/cesar/TEST/hg38.fa /data/gene5150/SON/SON_R1.fastq.gz /data/gene5150/SON/SON_R2.fastq.gz > /data/gene5150/pasion/SON/son.paired.sam
+
+#sort using samtools
+samtools sort -o /data/gene5150/pasion/SON/son.sorted.paired.sam /data/gene5150/pasion/SON/son.paired.sam
+
+# mark duplicates
+/home/cesar/TEST/gatk-4.3.0.0/gatk MarkDuplicates -I /data/gene5150/pasion/SON/son.sorted.paired.sam -O /data/gene5150/pasion/SON/son.sorted.dedup.paired.sam -M metrics
+
+# recalibrate
+/home/cesar/TEST/gatk-4.3.0.0/gatk BaseRecalibrator -I /data/gene5150/pasion/SON/son.sorted.dedup.paired.sam \
+-R /home/cesar/TEST/hg38.fa --known-sites /home/cesar/TEST/Homo_sapiens_assembly38.dbsnp138.vcf \
+-O recal_data.table
+
+# apply calibration
+/home/cesar/TEST/gatk-4.3.0.0/gatk ApplyBQSR -I /data/gene5150/pasion/SON/son.sorted.dedup.paired.sam \
+-R /home/cesar/TEST/hg38.fa --bqsr-recal-file recal_data.table \
+-O /data/gene5150/pasion/SON/son_sorted_bqsr_dedup_reads.bam
+
+# collect several metrics
+/home/cesar/TEST/gatk-4.3.0.0/gatk CollectAlignmentSummaryMetrics \
+R=/home/cesar/TEST/hg38.fa I=/data/gene5150/pasion/SON/son_sorted_bqsr_dedup_reads.bam \
+O=alignment_metrics.txt
+
+/home/cesar/TEST/gatk-4.3.0.0/gatk CollectInsertSizeMetrics \
+INPUT=/data/gene5150/pasion/SON/son_sorted_bqsr_dedup_reads.bam \
+OUTPUT=insert_size_metrics.txt \
+HISTOGRAM_FILE=histogram.pdf
+
+# haplotype caller
+/home/cesar/TEST/gatk-4.3.0.0/gatk HaplotypeCaller -R /home/cesar/TEST/hg38.fa \
+-I /data/gene5150/pasion/SON/son_sorted_bqsr_dedup_reads.bam -O raw_variants.vcf
+
+# select variants
+/home/cesar/TEST/gatk-4.3.0.0/gatk SelectVariants -R /home/cesar/TEST/hg38.fa -V /home/cesar/DATASETS/ALL/son_raw_variants.vcf \
+--select-type SNP -O raw_snps.vcf
+
+# variant filtration
+/home/cesar/TEST/gatk-4.3.0.0/gatk VariantFiltration \
+-R /home/cesar/TEST/hg38.fa \
+-V raw_snps.vcf \
+-O filtered_snps.vcf \
+-filter-name "QD_filter" -filter "QD < 2.0" \
+-filter-name "FS_filter" -filter "FS > 60.0" \
+-filter-name "MQ_filter" -filter "MQ < 40.0" \
+-filter-name "SOR_filter" -filter "SOR > 4.0" \
+-filter-name "MQRankSum_filter" -filter "MQRankSum < -12.5" \
+-filter-name "ReadPosRankSum_filter" -filter "ReadPosRankSum < -8.0" \
+-genotype-filter-expression "DP < 10" \
+-genotype-filter-name "DP_filter" \
+-genotype-filter-expression "GQ < 30" \
+-genotype-filter-name "GQ_filter"
+
+#/home/cesar/TEST/gatk-4.3.0.0/gatk VariantFiltration \
+#-R /home/cesar/TEST/hg38.fa \
+#-V raw_indels.vcf \
+#-O filtered_indels.vcf \
+#-filter-name "QD_filter" -filter "QD < 2.0" \
+#-filter-name "FS_filter" -filter "FS > 60.0" \
+#-filter-name "MQ_filter" -filter "MQ < 40.0" \
+#-filter-name "SOR_filter" -filter "SOR > 4.0" \
+#-filter-name "MQRankSum_filter" -filter "MQRankSum < -12.5" \
+#-filter-name "ReadPosRankSum_filter" -filter "ReadPosRankSum < -8.0" \
+#-genotype-filter-expression "DP < 10" \
+#-genotype-filter-name "DP_filter" \
+#-genotype-filter-expression "GQ < 30" \
+#-genotype-filter-name "GQ_filter"
+
+# select variants based on above QC
+/home/cesar/TEST/gatk-4.3.0.0/gatk SelectVariants \
+--exclude-filtered \
+-V filtered_snps.vcf \
+-O analysis-ready-snps.vcf
+
+
+# select variants based on above QC
+#/home/cesar/TEST/gatk-4.3.0.0/gatk SelectVariants \
+#--exclude-filtered \
+#-V filtered_indels.vcf \
+#-O analysis-ready-indels.vcf
+
+# annotation
+#/home/cesar/TEST/gatk-4.3.0.0/gatk Funcotator --variant analysis-ready-snps.vcf \
+#--reference /home/cesar/TEST/hg38.fa --ref-version hg38 --data-sources-path  /home/cesar/TEST/funcotator_dataSources.v1.7.20200521g \
+#--output analysis-ready-snps-filteredGT-functotated.vcf --output-file-format VCF
+
+#/home/cesar/TEST/gatk-4.3.0.0/gatk Funcotator --variant analysis-ready-indels.vcf \
+#--reference /home/cesar/TEST/hg38.fa --ref-version hg38 --data-sources-path  /home/cesar/TEST/funcotator_dataSources.v1.7.20200521g \
+#--output analysis-ready-indels-functotated.vcf --output-file-format VCF
+
+
+# Alternative Annotation
+java -Xmx8g -jar /home/cesar/tools/snpEff/snpEff.jar -v -stats SON.html GRCh38.99 /data/gene5150/gene5150/analysis-ready-snps.vcf > EPannotatedSON.vcf
+
+java -mx1g -jar /home/cesar/tools/snpEff/SnpSift.jar annotate -v /home/cesar/tools/snpEff/data/db/clinvar.vcf EPannotatedSON.vcf > EPannotatedSONclinvar.vcf
